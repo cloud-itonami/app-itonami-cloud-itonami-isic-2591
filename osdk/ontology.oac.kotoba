@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-2591
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.metalformingplantoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-2591")
+  (:iri-base "https://itonami.cloud/ns/metal-forming-plant-operations#")
+
+  (class :metal-forming-plant-operations/ProductionBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/batchId)
+    (:required [:metal-forming-plant-operations/batchId :metal-forming-plant-operations/productCategory :metal-forming-plant-operations/materialType :metal-forming-plant-operations/weightKg :metal-forming-plant-operations/defectRate :metal-forming-plant-operations/startedAt :metal-forming-plant-operations/completedAt])
+    (:invariant "A ProductionBatch must transition through started -> in-progress -> completed -> quality-checked states; defectRate must remain in [0.0, 1.0")
+    (:meaning "governs"))
+
+  (class :metal-forming-plant-operations/FormingEquipment
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/equipmentId)
+    (:required [:metal-forming-plant-operations/equipmentId :metal-forming-plant-operations/equipmentType :metal-forming-plant-operations/location :metal-forming-plant-operations/lastMaintenanceAt :metal-forming-plant-operations/operationalStatus :metal-forming-plant-operations/uptimeHours :metal-forming-plant-operations/batchId])
+    (:invariant "MaintenanceSchedule.scheduledAt must be before or equal to completedAt when isCompleted is true; equipment cannot be scheduled for maintenan")
+    (:meaning "governs"))
+
+  (class :metal-forming-plant-operations/MaintenanceSchedule
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/scheduleId)
+    (:required [:metal-forming-plant-operations/scheduleId :metal-forming-plant-operations/scheduledAt :metal-forming-plant-operations/completedAt :metal-forming-plant-operations/maintenanceType :metal-forming-plant-operations/isCompleted :metal-forming-plant-operations/notes :metal-forming-plant-operations/equipmentId])
+    (:invariant "A SafetyConcern with severity critical must be resolved within 24 hours of reportedAt or an escalation is triggered.")
+    (:meaning "governs"))
+
+  (class :metal-forming-plant-operations/SafetyConcern
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/concernId)
+    (:required [:metal-forming-plant-operations/concernId :metal-forming-plant-operations/severity :metal-forming-plant-operations/description :metal-forming-plant-operations/reportedAt :metal-forming-plant-operations/resolvedAt :metal-forming-plant-operations/isResolved :metal-forming-plant-operations/equipmentId])
+    (:invariant "A PartShipment can only be created from a ProductionBatch whose isQualityApproved is true.")
+    (:meaning "governs"))
+
+  (class :metal-forming-plant-operations/PartShipment
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/shipmentId)
+    (:required [:metal-forming-plant-operations/shipmentId :metal-forming-plant-operations/destination :metal-forming-plant-operations/partCount :metal-forming-plant-operations/shippedAt :metal-forming-plant-operations/isDelivered :metal-forming-plant-operations/totalWeightKg :metal-forming-plant-operations/batchId])
+    (:invariant "AuditLedgerEntry entries are append-only; once recordedAt is set, no property may be modified.")
+    (:meaning "governs"))
+
+  (class :metal-forming-plant-operations/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:metal-forming-plant-operations/DomainGovernedArtifact])
+    (:primary-key :metal-forming-plant-operations/entryId)
+    (:required [:metal-forming-plant-operations/entryId :metal-forming-plant-operations/actionName :metal-forming-plant-operations/actorId :metal-forming-plant-operations/recordedAt :metal-forming-plant-operations/payloadHash :metal-forming-plant-operations/batchId])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An append-only record in the plant operations audit ledger capturing state transitions and decisions."))
+
+  (relation :metal-forming-plant-operations/batchUsesEquipment
+    (:from :metal-forming-plant-operations/ProductionBatch)
+    (:to :metal-forming-plant-operations/FormingEquipment)
+    (:foreign-key :metal-forming-plant-operations/batchId))
+
+  (relation :metal-forming-plant-operations/equipmentHasMaintenance
+    (:from :metal-forming-plant-operations/FormingEquipment)
+    (:to :metal-forming-plant-operations/MaintenanceSchedule)
+    (:foreign-key :metal-forming-plant-operations/equipmentId))
+
+  (relation :metal-forming-plant-operations/batchProducesShipment
+    (:from :metal-forming-plant-operations/ProductionBatch)
+    (:to :metal-forming-plant-operations/PartShipment)
+    (:foreign-key :metal-forming-plant-operations/batchId))
+
+  (relation :metal-forming-plant-operations/equipmentHasSafetyConcern
+    (:from :metal-forming-plant-operations/FormingEquipment)
+    (:to :metal-forming-plant-operations/SafetyConcern)
+    (:foreign-key :metal-forming-plant-operations/equipmentId))
+
+  (relation :metal-forming-plant-operations/actionRecordedInLedger
+    (:from :metal-forming-plant-operations/ProductionBatch)
+    (:to :metal-forming-plant-operations/AuditLedgerEntry)
+    (:foreign-key :metal-forming-plant-operations/batchId))
+
+  (action :metal-forming-plant-operations/log-production-batch
+    (:target :metal-forming-plant-operations/ProductionBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create or update a production batch record with product category, weight, and defect-rate data."))
+
+  (action :metal-forming-plant-operations/schedule-equipment-maintenance
+    (:target :metal-forming-plant-operations/MaintenanceSchedule)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create a new maintenance schedule entry for a piece of forming equipment."))
+
+  (action :metal-forming-plant-operations/flag-safety-concern
+    (:target :metal-forming-plant-operations/SafetyConcern)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Raise a new safety concern against plant operations or equipment."))
+
+  (action :metal-forming-plant-operations/dispatch-part-shipment
+    (:target :metal-forming-plant-operations/PartShipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create an outbound shipment record for formed metal parts."))
+
+  (action :metal-forming-plant-operations/record-audit-entry
+    (:target :metal-forming-plant-operations/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Append a new immutable entry to the plant operations audit ledger."))
+
+  (action :metal-forming-plant-operations/update-equipment-status
+    (:target :metal-forming-plant-operations/FormingEquipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Change the operational status of a forming equipment record."))
+
+)
